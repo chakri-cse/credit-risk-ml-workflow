@@ -4,9 +4,7 @@ This repository documents an end-to-end lending scorecard workflow for estimatin
 
 ## Workflow at a glance
 
-![Credit risk workflow showing data preparation and feature engineering, parallel target design, feature selection, model training and validation, approval and deployment, and monitoring with a feedback loop.](assets/credit-risk-workflow.svg)
-
-The diagram is a publication-safe redraw of the source workflow. This repository contains methodology documentation and the redrawn diagram. Employer and client identifiers, source-system details, portfolio figures, data, code, and fitted model artifacts are outside its publication scope. The 90+ DPD event and 12-month horizon describe the documented modeling task.
+![Detailed credit risk modeling workflow covering data preparation, target design, feature selection, model validation, deployment, and monitoring.](assets/credit-risk-workflow.png)
 
 ## 1. Data sources and preparation
 
@@ -71,7 +69,8 @@ See [Monitoring and model maintenance](docs/monitoring.md) for the distinction b
 
 | Path | Contents |
 | --- | --- |
-| [`assets/credit-risk-workflow.svg`](assets/credit-risk-workflow.svg) | Redrawn workflow diagram. |
+| [`assets/credit-risk-workflow.png`](assets/credit-risk-workflow.png) | Original workflow diagram shown above. |
+| [`assets/credit-risk-workflow.svg`](assets/credit-risk-workflow.svg) | Simplified workflow diagram. |
 | [`docs/data-and-target.md`](docs/data-and-target.md) | Input preparation, feature windows, target construction, roll rates, and vintages. |
 | [`docs/feature-selection.md`](docs/feature-selection.md) | Screening, feature relevance, model-based methods, and interpretation. |
 | [`docs/model-development.md`](docs/model-development.md) | Candidate models, tuning, validation, selection, approval, and deployment. |
