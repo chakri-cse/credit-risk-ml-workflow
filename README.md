@@ -1,77 +1,73 @@
-# Credit Risk Machine Learning Workflow
+# Credit Risk ML Workflow
 
-This repository documents an end-to-end lending scorecard workflow for estimating whether a borrower will reach **90 or more days past due within 12 months**. It traces how credit bureau and application data become model inputs, how the delinquency outcome is defined, and how candidate models are evaluated, approved, deployed, and monitored.
+An end-to-end credit risk scorecard workflow, drawn from my work at an NBFC: from raw bureau data to a monitored model in production.
 
-## Workflow at a glance
+> **Note:** Diagrams only; no real customer data. Code examples coming soon.
 
-![Detailed credit risk modeling workflow covering data preparation, target design, feature selection, model validation, deployment, and monitoring.](assets/credit-risk-workflow.png)
+![Full credit risk workflow](images/00-full-workflow.webp)
 
-## 1. Data sources and preparation
+---
 
-The workflow starts with raw credit bureau reports in XML or JSON and application-level records with borrower and loan attributes. Preparation converts the source records into structured database tables suitable for feature development. Application fields describe the available inputs. The feature examples below describe candidate predictors.
+## 1. Key Terms
 
-## 2. Feature engineering
+![Key terms](images/01-key-terms.png)
 
-The workflow transforms credit history into measures of recent repayment behavior and broader credit exposure. Features are conceptually anchored to the information available at scoring time. Historical feature windows look backward, while the outcome window looks forward.
+| Term | Meaning |
+|------|---------|
+| **NBFC** | Non-Banking Financial Company. An Indian lender that is not a bank, similar to a US non-bank lender. |
+| **PQ-PL** | Pre-Qualified Personal Loan. Offered to existing customers who have already been screened by a model. |
+| **MSME** | Micro, Small and Medium Enterprises. Loans to small businesses. |
+| **LAP** | Loan Against Property. A loan secured by the borrower's property. |
+| **Scorecard** | A model that scores how risky a borrower is. |
+| **PD** | Probability of Default. The chance that a borrower stops paying. |
+| **DPD** | Days Past Due. How late a payment is; 90+ DPD means seriously late. |
+| **AUC / Gini** | How well a model separates good borrowers from bad ones. |
+| **PSI** | Population Stability Index. Checks whether new borrowers look different from the ones the model learned on. |
 
-| Feature family | Examples from the workflow |
-| --- | --- |
-| Delinquency history | Maximum days past due (DPD) over the prior 3, 6, and 12 months, counts of accounts with 30+ and 90+ DPD, and months since the last delinquency. |
-| Credit bureau profile | Active loan count, total outstanding balance, credit utilization, recent inquiry count, and age of the oldest loan. |
+## 2. Portfolios
 
-## 3. Target design
+![Portfolios](images/02-portfolios.png)
 
-The target is binary. Assign `1` when a borrower reaches **90+ DPD at any point in the next 12 months**. Assign `0` when the event is absent over an adequately observed outcome window. An incomplete window requires explicit handling before a negative label can be assigned.
+The company is an NBFC offering home and housing loans, personal loans through branch and digital channels, secured MSME loans (LAP), and unsecured used car loans. I worked on three of those portfolios: PQ Personal Loan, MSME Loan and Micro-Loan. My role was to build and monitor the credit risk scorecards for them.
 
-Two analyses inform different parts of the definition.
+## 3. Data Sources & Pipeline
 
-- **Roll-rate analysis** tracks movement between delinquency buckets across snapshots. The pattern of improvement, persistence, and worsening around the 90-DPD boundary informs the event threshold. The 90–119 DPD bucket starts at that boundary, and more severe buckets also qualify as 90+ DPD.
-- **Vintage analysis** groups loans by booking cohort and compares their performance at the same months on book (MOB). The change in delinquency as cohorts mature informs the choice of a 12-month outcome horizon.
+![Data sources and pipeline](images/03-data-pipeline.png)
 
-See [Data, features, and target design](docs/data-and-target.md) for the timing distinction, labeling boundary, and interpretation of both analyses.
+The raw inputs were TransUnion bureau files (XML/JSON), bank statement files, and application-level data such as customer demographics and loan details. Data engineering pipelines landed these in AWS S3 and loaded them into Snowflake, where we turned them into structured tables and engineered features: delinquency, credit bureau and bank statement features. Every feature uses only data available before the application date, so nothing leaks from the future.
 
-## 4. Feature selection
+## 4. Target Definition
 
-The workflow includes eight complementary techniques. They address signal quality, redundancy, and relevance from different angles.
+![Target definition](images/04-target-definition.png)
 
-| Technique | Purpose |
-| --- | --- |
-| Constant and near-constant screening | Identify features with little variation across records. |
-| High missing-rate screening | Review sparse features and assess whether missingness itself carries reliable information. |
-| Correlation screening | Reduce redundant inputs among strongly correlated features. |
-| Information Value (IV) | Summarize how a binned feature separates event and non-event observations. |
-| Univariate and bivariate analysis | Inspect each feature's distribution and its relationship with the target. |
-| Minimum Redundancy Maximum Relevance (mRMR) | Favor variables that add target relevance while limiting redundancy with selected features. |
-| Permutation importance | Measure how a fitted model's evaluation score changes after shuffling a feature. |
-| Boruta | Compare observed feature importance with importance from shuffled shadow features. |
+A customer is labelled bad (1) if they reach 90+ DPD within the next 12 months, and good (0) otherwise. Roll rate analysis showed 90+ DPD is the right cut-off: about half of customers at 90–119 DPD roll forward to worse buckets, and recovery drops sharply after that. Vintage analysis showed bad rates stabilise after month 12 on book, so we chose a 12-month performance window.
 
-See [Feature selection methodology](docs/feature-selection.md) for interpretation and the implications of correlated inputs and leakage.
+## 5. Feature Selection
 
-## 5. Model development and tuning
+![Feature selection](images/05-feature-selection.png)
 
-The workflow compares baseline and challenger candidates and identifies **Random Forest** and **XGBoost** as model families. A random forest aggregates predictions from randomized trees. XGBoost's tree boosting builds an additive ensemble in successive rounds. Hyperparameter tuning and validation form a feedback loop to improve generalization and check for overfitting. See [Model development and validation](docs/model-development.md#candidate-models-and-tuning) for model references and the scope of the comparison.
+We started with 1,000–1,500 raw features and narrowed them to 30–40 final model features. The steps removed constant and high-missing features, dropped one of each highly correlated pair, and then ranked what was left using Information Value, univariate and bivariate analysis, mRMR, permutation importance and Boruta. The result is a small set of features that are predictive, stable and not redundant.
 
-## 6. Validation and final selection
+## 6. Model Development
 
-The workflow checks **ROC AUC**, **Kolmogorov–Smirnov (KS)**, and **Gini** for score discrimination, and examines observed bad-rate separation across score bands. A confusion matrix shows classification errors at a chosen cutoff. Stability and overfitting checks complement these measurements. Final model selection weighs predictive performance, stability, explainability, and business acceptance. See [Validation metrics](docs/model-development.md#validation-metrics) for what each measure captures.
+![Model development](images/06-model-development.png)
 
-## 7. Stakeholder review and deployment
+We built baseline and challenger models with Random Forest, XGBoost and LightGBM, tuned their hyperparameters, and validated them on train, test and out-of-time (OOT) samples using AUC, KS, Gini, bad-rate separation and stability checks. The final model was chosen on performance, stability, explainability and business acceptance, then reviewed with stakeholders and clients. After approval it ran in shadow mode before being deployed for real-time or batch scoring in the credit decisioning system.
 
-Stakeholders review the selected model's performance, stability, key risk drivers, and expected business impact before approving implementation. After approval, the model is integrated into credit decisioning for scoring. The workflow identifies real-time and batch scoring as delivery modes. See [Selection, review, and deployment](docs/model-development.md#selection-review-and-deployment) for the approval boundary and scoring handoff.
+## 7. Explainability
 
-## 8. Monitoring and feedback
+![Explainability with SHAP](images/07-explainability.png)
 
-Monitoring tracks approval rates, bad rates, 30+ and 90+ DPD rates, score distributions, and the **Population Stability Index (PSI)**. It compares production inputs and scores with a development reference to detect shifts. The business review considers risk selection, defaults, and portfolio growth. Material changes in the population or deteriorating performance can lead to a cutoff adjustment or model redevelopment. Redevelopment sends the workflow back to the data and feature stages.
+We used SHAP to explain every individual score. For each declined applicant, SHAP surfaces the top risk drivers, which we turned into plain-language decline reasons. Business stakeholders reviewed these reasons so they made sense to underwriters and customers.
 
-See [Monitoring and model maintenance](docs/monitoring.md) for the distinction between distribution drift, outcome performance, and changes to the decision policy.
+## 8. Monitoring
 
-## Repository guide
+![Monitoring](images/08-monitoring.png)
 
-| Path | Contents |
-| --- | --- |
-| [`assets/credit-risk-workflow.png`](assets/credit-risk-workflow.png) | Original workflow diagram shown above. |
-| [`assets/credit-risk-workflow.svg`](assets/credit-risk-workflow.svg) | Simplified workflow diagram. |
-| [`docs/data-and-target.md`](docs/data-and-target.md) | Input preparation, feature windows, target construction, roll rates, and vintages. |
-| [`docs/feature-selection.md`](docs/feature-selection.md) | Screening, feature relevance, model-based methods, and interpretation. |
-| [`docs/model-development.md`](docs/model-development.md) | Candidate models, tuning, validation, selection, approval, and deployment. |
-| [`docs/monitoring.md`](docs/monitoring.md) | Performance metrics, drift, business review, and maintenance decisions. |
+Power BI dashboards tracked approval rate, bad rate, 30+ and 90+ DPD, PSI/CSI and score distribution, with alerts when drift crossed set limits. If PSI crossed the alert threshold or bad rates rose, we rolled back to the previous model version in the model registry. When performance dropped for good, we recalibrated the cut-offs or rebuilt the model.
+
+## 9. MLOps
+
+![MLOps](images/09-mlops.png)
+
+All development, from data prep to model building, ran in SageMaker Studio Lab with Jupyter notebooks. We turned the workflow into a reusable pipeline covering data prep, feature selection, training, validation and monitoring. That cut the time to build a new scorecard from 6 weeks to 2.
